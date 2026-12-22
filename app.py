@@ -3,15 +3,37 @@ import re
 import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Kas Terpadu", page_icon="💰", layout="centered")
+st.set_page_config(
+    page_title="Laporan Keuangan Lengkap", page_icon="📊", layout="centered"
+)
 
+# CSS Tampilan Berwarna, Modern & Nyaman di HP
 st.markdown(
     """
     <style>
-        .block-container { padding-top: 1.5rem; padding-bottom: 1.5rem; }
+        .block-container { padding-top: 1.2rem; padding-bottom: 1.5rem; }
         div[data-testid="stVerticalBlock"] > div { gap: 0.45rem; }
-        h1 { font-size: 1.6rem !important; margin-bottom: 0 !important; }
-        h3 { font-size: 1.15rem !important; margin-top: 0.2rem !important; margin-bottom: 0.2rem !important; }
+        .banner-judul {
+            background: linear-gradient(135deg, #0f4c81 0%, #1b8a5a 100%);
+            padding: 18px 15px;
+            border-radius: 14px;
+            text-align: center;
+            color: white;
+            margin-bottom: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+        }
+        .banner-judul h1 {
+            color: #ffffff !important;
+            font-size: 1.65rem !important;
+            margin: 0 !important;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+        }
+        .banner-judul p {
+            color: #e0f2fe !important;
+            font-size: 0.9rem !important;
+            margin: 4px 0 0 0 !important;
+        }
     </style>
 """,
     unsafe_allow_html=True,
@@ -95,53 +117,154 @@ if "daftar_kategori" not in st.session_state:
       "Belanja Harian",
       "Bahan Baku",
       "Operasional",
+      "Modal Awal",
+      "Utang / Cicilan",
+      "Piutang",
       "Lain-lain",
   ]
 
 if "data_transaksi" not in st.session_state:
   st.session_state.data_transaksi = []
 
-if "halaman" not in st.session_state:
-  st.session_state.halaman = "input"
+if "menu_aktif" not in st.session_state:
+  st.session_state.menu_aktif = "beranda"
 
-st.title("💰 Kas Terpadu")
-st.caption("Laporan Keuangan Pribadi & Multi-Usaha")
+# --- HEADER BANNER BERWARNA ---
+st.markdown(
+    """
+    <div class="banner-judul">
+        <h1>📊 Laporan Keuangan Lengkap</h1>
+        <p>Sistem Akuntansi Pribadi & Multi-Usaha (Kas Terpadu)</p>
+    </div>
+""",
+    unsafe_allow_html=True,
+)
+
+
+def tombol_beranda():
+  if st.button("🏠 Kembali ke Beranda & Grafik", use_container_width=True):
+    st.session_state.menu_aktif = "beranda"
+    st.rerun()
+
 
 # ==========================================
-# HALAMAN 1: FORM INPUT & PENGATURAN
+# MENU 0: BERANDA (PILIHAN LAPORAN + GRAFIK TOTAL)
 # ==========================================
-if st.session_state.halaman == "input":
-  # 1. Kelola Entitas & Kategori Tanpa Batas
+if st.session_state.menu_aktif == "beranda":
+  if st.session_state.get("pesan_sukses"):
+    st.success(st.session_state.pesan_sukses)
+    st.session_state.pesan_sukses = ""
+
+  # 1. Tombol Pilihan Menu Laporan Keuangan
+  col_m1, col_m2 = st.columns(2)
+  with col_m1:
+    if st.button(
+        "📝 Jurnal Umum\n(Catat & Riwayat)",
+        use_container_width=True,
+        type="primary",
+    ):
+      st.session_state.menu_aktif = "jurnal"
+      st.rerun()
+    if st.button("💸 Arus Kas\n(Cash Flow)", use_container_width=True):
+      st.session_state.menu_aktif = "aruskas"
+      st.rerun()
+  with col_m2:
+    if st.button("📊 Laba Rugi\n(Untung / Rugi)", use_container_width=True):
+      st.session_state.menu_aktif = "labarugi"
+      st.rerun()
+    if st.button("⚖️ Neraca\n(Aset, Utang, Modal)", use_container_width=True):
+      st.session_state.menu_aktif = "neraca"
+      st.rerun()
+
+  st.divider()
+
+  # 2. Grafik Total Semua Unit Usaha & Filter Usaha Tertentu
+  st.subheader("📈 Grafik Total & Per Unit Usaha")
+  opsi_filter = ["Semua Unit Usaha (Total)"] + st.session_state.daftar_entitas
+  pilih_usaha = st.selectbox(
+      "🔍 Tampilkan Data:", opsi_filter, label_visibility="collapsed"
+  )
+
+  if not st.session_state.data_transaksi:
+    st.info(
+        "Belum ada transaksi. Tekan tombol **📝 Jurnal Umum** di atas untuk"
+        " mulai mencatat agar grafik muncul di sini."
+    )
+  else:
+    df = pd.DataFrame(st.session_state.data_transaksi)
+    if pilih_usaha == "Semua Unit Usaha (Total)":
+      df_tampil = df
+    else:
+      df_tampil = df[df["Entitas"] == pilih_usaha]
+
+    masuk = df_tampil[df_tampil["Jenis"] == "Pemasukan"]["Nominal"].sum()
+    keluar = df_tampil[df_tampil["Jenis"] == "Pengeluaran"]["Nominal"].sum()
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Pemasukan", f"Rp {masuk:,.0f}")
+    m2.metric("Pengeluaran", f"Rp {keluar:,.0f}")
+    m3.metric("Selisih / Saldo", f"Rp {masuk - keluar:,.0f}")
+
+    if not df_tampil.empty:
+      if pilih_usaha == "Semua Unit Usaha (Total)":
+        st.caption("Perbandingan Pemasukan vs Pengeluaran per Unit Usaha:")
+        chart_ent = (
+            df_tampil.groupby(["Entitas", "Jenis"])["Nominal"]
+            .sum()
+            .unstack(fill_value=0)
+        )
+        st.bar_chart(chart_ent)
+      else:
+        st.caption(f"Rincian Grafik {pilih_usaha} per Kategori:")
+        chart_kat = (
+            df_tampil.groupby(["Kategori", "Jenis"])["Nominal"]
+            .sum()
+            .unstack(fill_value=0)
+        )
+        st.bar_chart(chart_kat)
+
+      with st.expander("📋 Lihat Ringkasan Riwayat Transaksi"):
+        df_tabel = df_tampil.copy()
+        df_tabel["Nominal"] = df_tabel["Nominal"].apply(lambda x: f"Rp {x:,.0f}")
+        st.dataframe(df_tabel, use_container_width=True, hide_index=True)
+    else:
+      st.warning(f"Belum ada transaksi tercatat untuk **{pilih_usaha}**.")
+
+# ==========================================
+# MENU 1: JURNAL UMUM (INPUT & RIWAYAT)
+# ==========================================
+elif st.session_state.menu_aktif == "jurnal":
+  tombol_beranda()
+  st.subheader("📝 Jurnal Umum (Catat Transaksi)")
+
   with st.expander("⚙️ Kelola Entitas / Usaha & Kategori"):
     st.markdown("**1. Daftar Entitas / Usaha**")
     c1, c2 = st.columns([3, 1])
     with c1:
-      entitas_baru = st.text_input(
+      ent_baru = st.text_input(
           "Tambah Entitas",
           placeholder="Nama usaha baru...",
           label_visibility="collapsed",
       )
     with c2:
-      if st.button("Tambah", key="btn_add_ent", use_container_width=True):
-        if entitas_baru and entitas_baru not in st.session_state.daftar_entitas:
-          st.session_state.daftar_entitas.append(entitas_baru)
+      if st.button("Tambah", key="add_e", use_container_width=True):
+        if ent_baru and ent_baru not in st.session_state.daftar_entitas:
+          st.session_state.daftar_entitas.append(ent_baru)
           st.rerun()
 
-    opsi_hapus_ent = [
-        e for e in st.session_state.daftar_entitas if e != "Pribadi"
-    ]
-    if opsi_hapus_ent:
+    opsi_hps_e = [e for e in st.session_state.daftar_entitas if e != "Pribadi"]
+    if opsi_hps_e:
       c3, c4 = st.columns([3, 1])
       with c3:
-        entitas_dihapus = st.selectbox(
+        ent_hps = st.selectbox(
             "Hapus Entitas",
-            opsi_hapus_ent,
-            key="sel_del_ent",
+            opsi_hps_e,
+            key="del_e",
             label_visibility="collapsed",
         )
       with c4:
-        if st.button("Hapus", key="btn_del_ent", use_container_width=True):
-          st.session_state.daftar_entitas.remove(entitas_dihapus)
+        if st.button("Hapus", key="btn_de", use_container_width=True):
+          st.session_state.daftar_entitas.remove(ent_hps)
           st.rerun()
 
     st.divider()
@@ -150,11 +273,11 @@ if st.session_state.halaman == "input":
     with k1:
       kat_baru = st.text_input(
           "Tambah Kategori",
-          placeholder="Nama kategori baru...",
+          placeholder="Kategori baru...",
           label_visibility="collapsed",
       )
     with k2:
-      if st.button("Tambah", key="btn_add_kat", use_container_width=True):
+      if st.button("Tambah", key="add_k", use_container_width=True):
         if kat_baru and kat_baru not in st.session_state.daftar_kategori:
           st.session_state.daftar_kategori.append(kat_baru)
           st.rerun()
@@ -162,19 +285,18 @@ if st.session_state.halaman == "input":
     if len(st.session_state.daftar_kategori) > 1:
       k3, k4 = st.columns([3, 1])
       with k3:
-        kat_dihapus = st.selectbox(
+        kat_hps = st.selectbox(
             "Hapus Kategori",
             st.session_state.daftar_kategori,
-            key="sel_del_kat",
+            key="del_k",
             label_visibility="collapsed",
         )
       with k4:
-        if st.button("Hapus", key="btn_del_kat", use_container_width=True):
-          st.session_state.daftar_kategori.remove(kat_dihapus)
+        if st.button("Hapus", key="btn_dk", use_container_width=True):
+          st.session_state.daftar_kategori.remove(kat_hps)
           st.rerun()
 
-  # 2. Form Input Transaksi
-  with st.form("form_transaksi", clear_on_submit=True):
+  with st.form("form_jurnal", clear_on_submit=True):
     col1, col2 = st.columns(2)
     with col1:
       tanggal = st.date_input("Tanggal", value=date.today())
@@ -184,113 +306,9 @@ if st.session_state.halaman == "input":
     jenis = st.radio(
         "Jenis Transaksi", ["Pemasukan", "Pengeluaran"], horizontal=True
     )
-    kategori = st.selectbox("Kategori", st.session_state.daftar_kategori)
-
+    kategori = st.selectbox("Kategori Akun", st.session_state.daftar_kategori)
     input_cerdas = st.text_input(
         "🎙️ Ketik atau Tekan Mikrofon Keyboard HP",
         placeholder="Contoh: Beli gula 5 kg Rp 85 ribu",
     )
 
-    submit = st.form_submit_button(
-        "💾 Proses & Simpan", use_container_width=True, type="primary"
-    )
-
-    if submit:
-      if input_cerdas.strip():
-        rincian, jumlah, nominal = ekstrak_transaksi(input_cerdas)
-        if nominal > 0:
-          st.session_state.data_transaksi.append({
-              "Tanggal": str(tanggal),
-              "Entitas": entitas,
-              "Jenis": jenis,
-              "Kategori": kategori,
-              "Rincian": rincian,
-              "Jumlah": jumlah,
-              "Nominal": nominal,
-          })
-          st.session_state.pesan_sukses = (
-              f"✅ Tersimpan: **{rincian}** ({jumlah}) — **Rp {nominal:,.0f}**"
-          )
-          st.session_state.halaman = "laporan"
-          st.rerun()
-        else:
-          st.error(
-              "Nominal uang belum terbaca. Sertakan angka rupiah (misal: 50"
-              " ribu atau Rp 50000)."
-          )
-      else:
-        st.error("Silakan ketik atau ucapkan transaksi terlebih dahulu.")
-
-  # Tombol pintas melihat laporan jika sudah ada data sebelumnya
-  if st.session_state.data_transaksi:
-    if st.button("📊 Lihat Rekap & Diagram", use_container_width=True):
-      st.session_state.pesan_sukses = ""
-      st.session_state.halaman = "laporan"
-      st.rerun()
-
-# ==========================================
-# HALAMAN 2: REKAP DIAGRAM & RIWAYAT
-# ==========================================
-elif st.session_state.halaman == "laporan":
-  if st.button("⬅️ Back / Input Transaksi Lagi", use_container_width=True):
-    st.session_state.halaman = "input"
-    st.rerun()
-
-  if st.session_state.get("pesan_sukses"):
-    st.success(st.session_state.pesan_sukses)
-
-  df = pd.DataFrame(st.session_state.data_transaksi)
-
-  # Filter Entitas
-  opsi_filter = ["Semua Entitas"] + st.session_state.daftar_entitas
-  pilih_entitas = st.selectbox("🔍 Filter Laporan", opsi_filter)
-  if pilih_entitas != "Semua Entitas":
-    df_filter = df[df["Entitas"] == pilih_entitas]
-  else:
-    df_filter = df
-
-  # Hitung Ringkasan Angka
-  total_masuk = df_filter[df_filter["Jenis"] == "Pemasukan"]["Nominal"].sum()
-  total_keluar = df_filter[df_filter["Jenis"] == "Pengeluaran"]["Nominal"].sum()
-  saldo = total_masuk - total_keluar
-
-  m1, m2, m3 = st.columns(3)
-  m1.metric("Pemasukan", f"Rp {total_masuk:,.0f}")
-  m2.metric("Pengeluaran", f"Rp {total_keluar:,.0f}")
-  m3.metric("Selisih / Saldo", f"Rp {saldo:,.0f}")
-
-  st.divider()
-
-  # Diagram Batang per Entitas
-  st.subheader("📊 Diagram Pemasukan vs Pengeluaran")
-  if not df_filter.empty:
-    chart_entitas = (
-        df_filter.groupby(["Entitas", "Jenis"])["Nominal"]
-        .sum()
-        .unstack(fill_value=0)
-    )
-    st.bar_chart(chart_entitas)
-
-    st.subheader("📈 Diagram per Kategori")
-    chart_kat = df_filter.groupby("Kategori")["Nominal"].sum()
-    st.bar_chart(chart_kat)
-  else:
-    st.info("Belum ada data pada entitas ini.")
-
-  st.divider()
-
-  # Tabel Riwayat
-  st.subheader("📋 Riwayat Transaksi")
-  if not df_filter.empty:
-    df_tampil = df_filter.copy()
-    df_tampil["Nominal"] = df_tampil["Nominal"].apply(lambda x: f"Rp {x:,.0f}")
-    st.dataframe(df_tampil, use_container_width=True, hide_index=True)
-
-  if st.button(
-      "⬅️ Back / Input Lagi",
-      key="btn_back_bawah",
-      use_container_width=True,
-      type="primary",
-  ):
-    st.session_state.halaman = "input"
-    st.rerun()
