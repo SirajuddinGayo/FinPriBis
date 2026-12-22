@@ -1,5 +1,5 @@
 from datetime import date
-import re
+from mesin import ekstrak_transaksi, tebak_kategori
 import pandas as pd
 import streamlit as st
 
@@ -14,298 +14,23 @@ st.markdown(
         div[data-testid="stVerticalBlock"] > div { gap: 0.45rem; }
         .banner-judul {
             background: linear-gradient(135deg, #0f4c81 0%, #1b8a5a 100%);
-            padding: 18px 15px;
-            border-radius: 14px;
-            text-align: center;
-            color: white;
-            margin-bottom: 10px;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.12);
+            padding: 16px; border-radius: 14px; text-align: center; color: white; margin-bottom: 10px;
         }
-        .banner-judul h1 {
-            color: #ffffff !important;
-            font-size: 1.65rem !important;
-            margin: 0 !important;
-            font-weight: 800;
-            letter-spacing: 0.5px;
-        }
-        .banner-judul p {
-            color: #e0f2fe !important;
-            font-size: 0.9rem !important;
-            margin: 4px 0 0 0 !important;
-        }
+        .banner-judul h1 { color: #fff !important; font-size: 1.55rem !important; margin: 0 !important; }
+        .banner-judul p { color: #e0f2fe !important; font-size: 0.85rem !important; margin: 4px 0 0 0 !important; }
     </style>
+    <div class="banner-judul">
+        <h1>📊 Laporan Keuangan Lengkap</h1>
+        <p>Sistem Akuntansi Pribadi & Multi-Usaha (Kas Terpadu)</p>
+    </div>
 """,
     unsafe_allow_html=True,
 )
 
-
-# --- 1. FUNGSI CERDAS PEMECAH TEKS / SUARA ---
-def ekstrak_transaksi(teks):
-  teks_asli = teks.strip()
-  teks_kecil = teks_asli.lower()
-  nominal = 0
-  jumlah = "-"
-  sisa_teks = teks_asli
-
-  pola_uang = (
-      r"(?:rp\.?\s*)?(\d+(?:[.,]\d+)?)\s*(juta|jt|ribu|rb|ratus)?\b|rp\.?\s*(\d+(?:[.,]\d+)*)"
-  )
-  kandidat_uang = list(re.finditer(pola_uang, teks_kecil))
-
-  match_uang_terpilih = None
-  for m in kandidat_uang:
-    angka_str = m.group(1) or m.group(3)
-    pengali = m.group(2)
-    punya_rp = "rp" in m.group(0)
-    angka_bersih = float(angka_str.replace(".", "").replace(",", "."))
-
-    if pengali in ["juta", "jt"]:
-      nominal = int(angka_bersih * 1_000_000)
-      match_uang_terpilih = m
-      break
-    elif pengali in ["ribu", "rb"]:
-      nominal = int(angka_bersih * 1_000)
-      match_uang_terpilih = m
-      break
-    elif pengali == "ratus":
-      nominal = int(angka_bersih * 100)
-      match_uang_terpilih = m
-      break
-    elif punya_rp or angka_bersih >= 500:
-      nominal = int(angka_bersih)
-      match_uang_terpilih = m
-      break
-
-  if match_uang_terpilih:
-    sisa_teks = (
-        sisa_teks[: match_uang_terpilih.start()]
-        + " "
-        + sisa_teks[match_uang_terpilih.end() :]
-    )
-
-  pola_jumlah = r"\b(\d+(?:[.,]\d+)?)\s*(kg|gram|gr|ons|liter|ltr|ml|pcs|buah|biji|bungkus|bks|pak|pack|dus|box|kotak|botol|cup|gelas|porsi|ekor|ikat|karung|zak|sak|lembar|batang|meter|m|unit|set|jam|hari|kali|x)\b"
-  match_jml = re.search(pola_jumlah, sisa_teks, flags=re.IGNORECASE)
-  if match_jml:
-    jumlah = f"{match_jml.group(1)} {match_jml.group(2)}"
-    sisa_teks = (
-        sisa_teks[: match_jml.start()] + " " + sisa_teks[match_jml.end() :]
-    )
-
-  rincian = re.sub(
-      r"\b(harga|seharga|senilai|total|rp\.?|rupiah)\b",
-      "",
-      sisa_teks,
-      flags=re.IGNORECASE,
-  )
-  rincian = re.sub(r"\s+", " ", rincian).strip(" ,.-")
-  if not rincian:
-    rincian = teks_asli
-
-  return rincian, jumlah, nominal
-
-
-# --- 2. FUNGSI TEBAK KATEGORI OTOMATIS SESUAI STANDAR AKUNTANSI ---
-def tebak_kategori_otomatis(teks, jenis, daftar_opsi):
-  t = teks.lower()
-  if not t.strip():
-    return daftar_opsi[0]
-
-  if jenis == "Pemasukan":
-    aturan = [
-        (
-            [
-                "gaji",
-                "honor",
-                "tunjangan",
-                "upah",
-                "thr",
-                "insentif",
-                "pensiun",
-            ],
-            "Pendapatan Gaji / Honor",
-        ),
-        (
-            [
-                "jual",
-                "omzet",
-                "laku",
-                "pesanan",
-                "order",
-                "pelanggan",
-                "penjualan",
-                "terjual",
-                "kopi",
-                "plafon",
-                "warung",
-                "toko",
-            ],
-            "Pendapatan Penjualan / Omzet",
-        ),
-        (
-            ["jasa", "komisi", "bagi hasil", "fee", "royalti", "konsultasi"],
-            "Pendapatan Jasa / Komisi / Bagi Hasil",
-        ),
-        (
-            ["piutang", "bayar utang", "cicilan masuk", "pelunasan dari"],
-            "Penerimaan Piutang",
-        ),
-        (
-            ["modal", "suntik", "investasi masuk", "setor modal"],
-            "Penambahan Modal",
-        ),
-        (
-            ["pinjam", "utang baru", "kredit", "pencairan", "kur"],
-            "Penerimaan Pinjaman / Utang",
-        ),
-    ]
-  else:
-    aturan = [
-        (
-            [
-                "bahan",
-                "baku",
-                "kulakan",
-                "stok",
-                "barang dagang",
-                "gula",
-                "susu",
-                "biji kopi",
-                "kemasan",
-                "cup",
-                "plastik",
-                "pvc",
-                "hollow",
-                "sekrup",
-                "hpp",
-            ],
-            "HPP / Bahan Baku & Barang Dagang",
-        ),
-        (
-            ["gaji", "upah", "karyawan", "barista", "tukang", "lembur", "bonus"],
-            "Beban Gaji / Upah",
-        ),
-        (
-            [
-                "sewa",
-                "listrik",
-                "token",
-                "pln",
-                "air",
-                "pdam",
-                "internet",
-                "wifi",
-                "kuota",
-                "pulsa",
-            ],
-            "Beban Sewa, Listrik, Air & Internet",
-        ),
-        (
-            [
-                "bensin",
-                "bbm",
-                "pertalite",
-                "pertamax",
-                "solar",
-                "ongkir",
-                "kirim",
-                "kurir",
-                "parkir",
-                "tol",
-                "ojek",
-                "grab",
-                "gojek",
-            ],
-            "Beban Transportasi & BBM",
-        ),
-        (
-            [
-                "iklan",
-                "ads",
-                "promosi",
-                "brosur",
-                "spanduk",
-                "endorse",
-                "diskon",
-            ],
-            "Beban Pemasaran & Promosi",
-        ),
-        (
-            [
-                "servis",
-                "service",
-                "perbaikan",
-                "atk",
-                "kertas",
-                "tinta",
-                "sabun",
-                "pel",
-                "sapu",
-                "perlengkapan",
-            ],
-            "Beban Perlengkapan & Pemeliharaan",
-        ),
-        (
-            [
-                "makan",
-                "minum",
-                "sayur",
-                "beras",
-                "lauk",
-                "jajan",
-                "rumah tangga",
-                "pribadi",
-                "keluarga",
-                "sekolah",
-                "obat",
-            ],
-            "Belanja Harian & Konsumsi Pribadi",
-        ),
-        (
-            [
-                "mesin",
-                "peralatan",
-                "kulkas",
-                "kompor",
-                "meja",
-                "kursi",
-                "laptop",
-                "hp",
-                "motor",
-                "mobil",
-                "aset",
-                "etalase",
-            ],
-            "Pembelian Aset / Peralatan",
-        ),
-        (
-            ["cicilan", "angsuran", "bayar utang", "lunasi", "kredit"],
-            "Pembayaran Utang / Cicilan",
-        ),
-        (
-            ["pinjamkan", "kasih pinjam", "kasbon"],
-            "Pemberian Piutang",
-        ),
-        (
-            ["prive", "ambil uang", "tarik dana", "keperluan pemilik"],
-            "Prive / Penarikan Pribadi",
-        ),
-    ]
-
-  for kata_kunci_list, target_kat in aturan:
-    if target_kat in daftar_opsi:
-      for kata in kata_kunci_list:
-        if kata in t:
-          return target_kat
-
-  return daftar_opsi[0]
-
-
-# --- INISIALISASI MEMORI & BAGAN AKUN STANDAR AKUNTANSI ---
 if "daftar_entitas" not in st.session_state:
   st.session_state.daftar_entitas = ["Pribadi", "Usaha 1", "Usaha 2", "Usaha 3"]
-
-if "kategori_masuk" not in st.session_state:
-  st.session_state.kategori_masuk = [
+if "kat_masuk" not in st.session_state:
+  st.session_state.kat_masuk = [
       "Pendapatan Penjualan / Omzet",
       "Pendapatan Gaji / Honor",
       "Pendapatan Jasa / Komisi / Bagi Hasil",
@@ -314,9 +39,8 @@ if "kategori_masuk" not in st.session_state:
       "Penambahan Modal",
       "Penerimaan Pinjaman / Utang",
   ]
-
-if "kategori_keluar" not in st.session_state:
-  st.session_state.kategori_keluar = [
+if "kat_keluar" not in st.session_state:
+  st.session_state.kat_keluar = [
       "HPP / Bahan Baku & Barang Dagang",
       "Beban Gaji / Upah",
       "Beban Sewa, Listrik, Air & Internet",
@@ -329,44 +53,246 @@ if "kategori_keluar" not in st.session_state:
       "Pemberian Piutang",
       "Prive / Penarikan Pribadi",
   ]
-
 if "data_transaksi" not in st.session_state:
   st.session_state.data_transaksi = []
-
-if "menu_aktif" not in st.session_state:
-  st.session_state.menu_aktif = "beranda"
-
-st.markdown(
-    """
-    <div class="banner-judul">
-        <h1>📊 Laporan Keuangan Lengkap</h1>
-        <p>Sistem Akuntansi Pribadi & Multi-Usaha (Kas Terpadu)</p>
-    </div>
-""",
-    unsafe_allow_html=True,
-)
+if "menu" not in st.session_state:
+  st.session_state.menu = "beranda"
 
 
-def tombol_beranda():
+def btn_home():
   if st.button("🏠 Kembali ke Beranda & Grafik", use_container_width=True):
-    st.session_state.menu_aktif = "beranda"
+    st.session_state.menu = "beranda"
     st.rerun()
 
 
-# ==========================================
-# MENU 0: BERANDA
-# ==========================================
-if st.session_state.menu_aktif == "beranda":
-  if st.session_state.get("pesan_sukses"):
-    st.success(st.session_state.pesan_sukses)
-    st.session_state.pesan_sukses = ""
+if st.session_state.menu == "beranda":
+  if st.session_state.get("msg"):
+    st.success(st.session_state.msg)
+    st.session_state.msg = ""
 
-  col_m1, col_m2 = st.columns(2)
-  with col_m1:
+  c1, c2 = st.columns(2)
+  with c1:
     if st.button(
         "📝 Jurnal Umum\n(Catat & Riwayat)",
         use_container_width=True,
         type="primary",
     ):
-      st.session_state.menu_aktif = "jurnal"
+      st.session_state.menu = "jurnal"
       st.rerun()
+    if st.button("💸 Arus Kas\n(Cash Flow)", use_container_width=True):
+      st.session_state.menu = "aruskas"
+      st.rerun()
+  with c2:
+    if st.button("📊 Laba Rugi\n(Untung / Rugi)", use_container_width=True):
+      st.session_state.menu = "labarugi"
+      st.rerun()
+    if st.button("⚖️ Neraca\n(Aset, Utang, Modal)", use_container_width=True):
+      st.session_state.menu = "neraca"
+      st.rerun()
+
+  st.divider()
+  st.subheader("📈 Grafik Total & Per Unit Usaha")
+  pilih = st.selectbox(
+      "Filter",
+      ["Semua Unit Usaha (Total)"] + st.session_state.daftar_entitas,
+      label_visibility="collapsed",
+  )
+
+  if not st.session_state.data_transaksi:
+    st.info(
+        "Belum ada transaksi. Tekan **📝 Jurnal Umum** di atas untuk mulai"
+        " mencatat."
+    )
+  else:
+    df = pd.DataFrame(st.session_state.data_transaksi)
+    df_f = (
+        df
+        if pilih == "Semua Unit Usaha (Total)"
+        else df[df["Entitas"] == pilih]
+    )
+    m_tot = df_f[df_f["Jenis"] == "Pemasukan"]["Nominal"].sum()
+    k_tot = df_f[df_f["Jenis"] == "Pengeluaran"]["Nominal"].sum()
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Pemasukan", f"Rp {m_tot:,.0f}")
+    m2.metric("Pengeluaran", f"Rp {k_tot:,.0f}")
+    m3.metric("Selisih", f"Rp {m_tot - k_tot:,.0f}")
+
+    if not df_f.empty:
+      kolom_grup = (
+          "Entitas" if pilih == "Semua Unit Usaha (Total)" else "Kategori"
+      )
+      st.bar_chart(
+          df_f.groupby([kolom_grup, "Jenis"])["Nominal"]
+          .sum()
+          .unstack(fill_value=0)
+      )
+
+elif st.session_state.menu == "jurnal":
+  btn_home()
+  st.subheader("📝 Jurnal Umum")
+
+  with st.expander("⚙️ Kelola Usaha & Kategori"):
+    a1, a2 = st.columns([3, 1])
+    e_baru = a1.text_input(
+        "Entitas", placeholder="Usaha baru...", label_visibility="collapsed"
+    )
+    if (
+        a2.button("Tambah", key="ae", use_container_width=True)
+        and e_baru
+        and e_baru not in st.session_state.daftar_entitas
+    ):
+      st.session_state.daftar_entitas.append(e_baru)
+      st.rerun()
+
+    hps_e = [e for e in st.session_state.daftar_entitas if e != "Pribadi"]
+    if hps_e:
+      b1, b2 = st.columns([3, 1])
+      e_del = b1.selectbox(
+          "DelE", hps_e, key="de", label_visibility="collapsed"
+      )
+      if b2.button("Hapus", key="bde", use_container_width=True):
+        st.session_state.daftar_entitas.remove(e_del)
+        st.rerun()
+
+    st.divider()
+    t_kat = st.radio("Akun:", ["Pemasukan", "Pengeluaran"], horizontal=True)
+    lst_k = (
+        st.session_state.kat_masuk
+        if t_kat == "Pemasukan"
+        else st.session_state.kat_keluar
+    )
+    k1, k2 = st.columns([3, 1])
+    k_baru = k1.text_input(
+        "Kat", placeholder="Kategori baru...", label_visibility="collapsed"
+    )
+    if (
+        k2.button("Tambah", key="ak", use_container_width=True)
+        and k_baru
+        and k_baru not in lst_k
+    ):
+      lst_k.append(k_baru)
+      st.rerun()
+    if len(lst_k) > 1:
+      k3, k4 = st.columns([3, 1])
+      k_del = k3.selectbox(
+          "DelK", lst_k, key="dk", label_visibility="collapsed"
+      )
+      if k4.button("Hapus", key="bdk", use_container_width=True):
+        lst_k.remove(k_del)
+        st.rerun()
+
+  c1, c2 = st.columns(2)
+  tgl = c1.date_input("Tanggal", value=date.today())
+  ent = c2.selectbox("Sumber / Entitas", st.session_state.daftar_entitas)
+  jns = st.radio(
+      "Jenis Transaksi", ["Pemasukan", "Pengeluaran"], horizontal=True
+  )
+  teks_in = st.text_input(
+      "🎙️ Ketik / Suara Transaksi", placeholder="Contoh: Beli gula 5 kg 85 ribu"
+  )
+
+  opsi_k = (
+      st.session_state.kat_masuk
+      if jns == "Pemasukan"
+      else st.session_state.kat_keluar
+  )
+  saran = tebak_kategori(teks_in, jns, opsi_k)
+  kat = st.selectbox(
+      "Kategori Akun (Otomatis — Ubah jika perlu)",
+      opsi_k,
+      index=opsi_k.index(saran),
+  )
+
+  if st.button(
+      "💾 Proses & Simpan ke Jurnal", use_container_width=True, type="primary"
+  ):
+    rincian, jml, nom = ekstrak_transaksi(teks_in)
+    if nom > 0:
+      st.session_state.data_transaksi.append({
+          "Tanggal": str(tgl),
+          "Entitas": ent,
+          "Jenis": jns,
+          "Kategori": kat,
+          "Rincian": rincian,
+          "Jumlah": jml,
+          "Nominal": nom,
+      })
+      st.session_state.msg = (
+          f"✅ Tersimpan: **{rincian}** ({jml}) — **Rp {nom:,.0f}** [{kat}]"
+      )
+      st.session_state.menu = "beranda"
+      st.rerun()
+    else:
+      st.error("Nominal belum terbaca. Sertakan angka rupiah.")
+
+  if st.session_state.data_transaksi:
+    df_j = pd.DataFrame(st.session_state.data_transaksi)
+    df_j["Nominal"] = df_j["Nominal"].apply(lambda x: f"Rp {x:,.0f}")
+    st.dataframe(df_j, use_container_width=True, hide_index=True)
+
+elif st.session_state.menu in ["labarugi", "aruskas", "neraca"]:
+  btn_home()
+  if not st.session_state.data_transaksi:
+    st.info("Belum ada data transaksi di Jurnal Umum.")
+  else:
+    df = pd.DataFrame(st.session_state.data_transaksi)
+    if st.session_state.menu == "labarugi":
+      st.subheader("📊 Laporan Laba Rugi")
+      p_ent = st.selectbox(
+          "Entitas", ["Semua Unit Usaha"] + st.session_state.daftar_entitas
+      )
+      if p_ent != "Semua Unit Usaha":
+        df = df[df["Entitas"] == p_ent]
+      akun_neraca = [
+          "Penambahan Modal",
+          "Penerimaan Pinjaman / Utang",
+          "Pembayaran Utang / Cicilan",
+          "Penerimaan Piutang",
+          "Pemberian Piutang",
+          "Pembelian Aset / Peralatan",
+          "Prive / Penarikan Pribadi",
+      ]
+      df_lr = df[~df["Kategori"].isin(akun_neraca)]
+      pend = df_lr[df_lr["Jenis"] == "Pemasukan"]["Nominal"].sum()
+      beban = df_lr[df_lr["Jenis"] == "Pengeluaran"]["Nominal"].sum()
+      st.write(f"• Total Pendapatan: **Rp {pend:,.0f}**")
+      st.write(f"• Total Beban: **Rp {beban:,.0f}**")
+      st.success(f"💰 Laba / Surplus Bersih: **Rp {pend - beban:,.0f}**")
+
+    elif st.session_state.menu == "aruskas":
+      st.subheader("💸 Laporan Arus Kas")
+      kas = (
+          df.groupby(["Entitas", "Jenis"])["Nominal"].sum().unstack(fill_value=0)
+      )
+      for col in ["Pemasukan", "Pengeluaran"]:
+        if col not in kas.columns:
+          kas[col] = 0
+      kas["Arus Kas Bersih"] = kas["Pemasukan"] - kas["Pengeluaran"]
+      st.dataframe(kas, use_container_width=True)
+
+    elif st.session_state.menu == "neraca":
+      st.subheader("⚖️ Laporan Neraca")
+      kas_tot = (
+          df[df["Jenis"] == "Pemasukan"]["Nominal"].sum()
+          - df[df["Jenis"] == "Pengeluaran"]["Nominal"].sum()
+      )
+      aset = df[df["Kategori"] == "Pembelian Aset / Peralatan"][
+          "Nominal"
+      ].sum()
+      piutang = (
+          df[df["Kategori"] == "Pemberian Piutang"]["Nominal"].sum()
+          - df[df["Kategori"] == "Penerimaan Piutang"]["Nominal"].sum()
+      )
+      utang = (
+          df[df["Kategori"] == "Penerimaan Pinjaman / Utang"]["Nominal"].sum()
+          - df[df["Kategori"] == "Pembayaran Utang / Cicilan"]["Nominal"].sum()
+      )
+      modal = (
+          df[df["Kategori"] == "Penambahan Modal"]["Nominal"].sum()
+          - df[df["Kategori"] == "Prive / Penarikan Pribadi"]["Nominal"].sum()
+      )
+      tot_aset = kas_tot + aset + piutang
+      laba_ditahan = tot_aset - utang - modal
+      c1, c2 = st.columns(2)
+      c1.info(
