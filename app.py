@@ -1,4 +1,5 @@
 from datetime import date
+import json
 import gspread
 from mesin import ekstrak_transaksi, tebak_kategori
 import pandas as pd
@@ -41,7 +42,13 @@ HEADER_KOLOM = [
 
 @st.cache_resource
 def get_worksheet():
-  creds = dict(st.secrets["gcp_service_account"])
+  raw_secret = st.secrets["gcp_service_account"]
+  if isinstance(raw_secret, str):
+    creds = json.loads(raw_secret, strict=False)
+  else:
+    creds = dict(raw_secret)
+  if "private_key" in creds:
+    creds["private_key"] = creds["private_key"].replace("\\n", "\n")
   gc = gspread.service_account_from_dict(creds)
   sh = gc.open("KasTerpadu_DB")
   ws = sh.sheet1
@@ -317,9 +324,3 @@ elif st.session_state.menu == "labarugi":
     pend = df_lr[df_lr["Jenis"] == "Pemasukan"]["Nominal"].sum()
     beban = df_lr[df_lr["Jenis"] == "Pengeluaran"]["Nominal"].sum()
     st.write(f"• Total Pendapatan: **Rp {pend:,.0f}**")
-    st.write(f"• Total Beban: **Rp {beban:,.0f}**")
-    st.success(f"💰 Laba / Surplus Bersih: **Rp {pend - beban:,.0f}**")
-
-elif st.session_state.menu == "aruskas":
-  btn_home()
-  st.subheader("💸 Laporan Arus Kas")
