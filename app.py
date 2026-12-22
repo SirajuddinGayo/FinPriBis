@@ -1,4 +1,5 @@
 from datetime import date
+import gspread
 from mesin import ekstrak_transaksi, tebak_kategori
 import pandas as pd
 import streamlit as st
@@ -27,6 +28,53 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+HEADER_KOLOM = [
+    "Tanggal",
+    "Entitas",
+    "Jenis",
+    "Kategori",
+    "Rincian",
+    "Jumlah",
+    "Nominal",
+]
+
+
+@st.cache_resource
+def get_worksheet():
+  creds = dict(st.secrets["gcp_service_account"])
+  gc = gspread.service_account_from_dict(creds)
+  sh = gc.open("KasTerpadu_DB")
+  ws = sh.sheet1
+  if not ws.row_values(1):
+    ws.append_row(HEADER_KOLOM)
+  return ws
+
+
+def muat_data_gsheet():
+  ws = get_worksheet()
+  records = ws.get_all_records()
+  for r in records:
+    r["Tanggal"] = str(r.get("Tanggal", ""))
+    r["Nominal"] = int(float(r.get("Nominal", 0) or 0))
+  return records
+
+
+def simpan_data_gsheet(baris_dict):
+  ws = get_worksheet()
+  ws.append_row(
+      [
+          baris_dict["Tanggal"],
+          baris_dict["Entitas"],
+          baris_dict["Jenis"],
+          baris_dict["Kategori"],
+          baris_dict["Rincian"],
+          baris_dict["Jumlah"],
+          baris_dict["Nominal"],
+      ],
+      value_input_option="USER_ENTERED",
+  )
+
+
 if "daftar_entitas" not in st.session_state:
   st.session_state.daftar_entitas = ["Pribadi", "Usaha 1", "Usaha 2", "Usaha 3"]
 if "kat_masuk" not in st.session_state:
@@ -53,15 +101,23 @@ if "kat_keluar" not in st.session_state:
       "Pemberian Piutang",
       "Prive / Penarikan Pribadi",
   ]
+
 if "data_transaksi" not in st.session_state:
-  st.session_state.data_transaksi = []
+  try:
+    st.session_state.data_transaksi = muat_data_gsheet()
+  except Exception as e:
+    st.error(f"Gagal terhubung ke Google Sheets KasTerpadu_DB: {e}")
+    st.session_state.data_transaksi = []
+
 if "menu" not in st.session_state:
   st.session_state.menu = "beranda"
+
 
 def btn_home():
   if st.button("🏠 Kembali ke Beranda & Grafik", use_container_width=True):
     st.session_state.menu = "beranda"
     st.rerun()
+
 
 if st.session_state.menu == "beranda":
   if st.session_state.get("msg"):
@@ -207,7 +263,7 @@ elif st.session_state.menu == "jurnal":
   ):
     rincian, jml, nom = ekstrak_transaksi(teks_in)
     if nom > 0:
-      st.session_state.data_transaksi.append({
+      transaksi_baru = {
           "Tanggal": str(tgl),
           "Entitas": ent,
           "Jenis": jns,
@@ -215,12 +271,19 @@ elif st.session_state.menu == "jurnal":
           "Rincian": rincian,
           "Jumlah": jml,
           "Nominal": nom,
-      })
-      st.session_state.msg = (
-          f"✅ Tersimpan: **{rincian}** ({jml}) — **Rp {nom:,.0f}** [{kat}]"
-      )
-      st.session_state.menu = "beranda"
-      st.rerun()
+      }
+      try:
+        with st.spinner("Menyimpan ke Google Sheets..."):
+          simpan_data_gsheet(transaksi_baru)
+        st.session_state.data_transaksi.append(transaksi_baru)
+        st.session_state.msg = (
+            f"✅ Tersimpan ke Cloud: **{rincian}** ({jml}) — **Rp {nom:,.0f}**"
+            f" [{kat}]"
+        )
+        st.session_state.menu = "beranda"
+        st.rerun()
+      except Exception as e:
+        st.error(f"Gagal menyimpan ke Google Sheets: {e}")
     else:
       st.error("Nominal belum terbaca. Sertakan angka rupiah.")
 
@@ -260,39 +323,3 @@ elif st.session_state.menu == "labarugi":
 elif st.session_state.menu == "aruskas":
   btn_home()
   st.subheader("💸 Laporan Arus Kas")
-  if not st.session_state.data_transaksi:
-    st.info("Belum ada data transaksi.")
-  else:
-    df = pd.DataFrame(st.session_state.data_transaksi)
-    kas = df.groupby(["Entitas", "Jenis"])["Nominal"].sum().unstack(fill_value=0)
-    for col in ["Pemasukan", "Pengeluaran"]:
-      if col not in kas.columns:
-        kas[col] = 0
-    kas["Arus Kas Bersih"] = kas["Pemasukan"] - kas["Pengeluaran"]
-    st.dataframe(kas, use_container_width=True)
-
-elif st.session_state.menu == "neraca":
-  btn_home()
-  st.subheader("⚖️ Laporan Neraca")
-  if not st.session_state.data_transaksi:
-    st.info("Belum ada data transaksi.")
-  else:
-    df = pd.DataFrame(st.session_state.data_transaksi)
-    kas_tot = (
-        df[df["Jenis"] == "Pemasukan"]["Nominal"].sum()
-        - df[df["Jenis"] == "Pengeluaran"]["Nominal"].sum()
-    )
-    aset = df[df["Kategori"] == "Pembelian Aset / Peralatan"]["Nominal"].sum()
-    piutang = (
-        df[df["Kategori"] == "Pemberian Piutang"]["Nominal"].sum()
-        - df[df["Kategori"] == "Penerimaan Piutang"]["Nominal"].sum()
-    )
-    utang = (
-        df[df["Kategori"] == "Penerimaan Pinjaman / Utang"]["Nominal"].sum()
-        - df[df["Kategori"] == "Pembayaran Utang / Cicilan"]["Nominal"].sum()
-    )
-    modal = (
-        df[df["Kategori"] == "Penambahan Modal"]["Nominal"].sum()
-        - df[df["Kategori"] == "Prive / Penarikan Pribadi"]["Nominal"].sum()
-    )
-    tot_aset = kas_tot + aset + piutang
