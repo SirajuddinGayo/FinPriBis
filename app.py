@@ -295,4 +295,6 @@ elif st.session_state.menu in ["labarugi", "aruskas", "neraca"]:
       tot_aset = kas_tot + aset + piutang
       laba_ditahan = tot_aset - utang - modal
       c1, c2 = st.columns(2)
-      c1.info(
+            c1.info(f"AKTIVA: Kas Rp {kas_tot:,.0f} | Piutang Rp {piutang:,.0f} | Aset Rp {aset:,.0f} | Total: Rp {tot_aset:,.0f}")
+      c2.success(f"PASIVA: Utang Rp {utang:,.0f} | Modal Rp {modal:,.0f} | Laba Ditahan Rp {laba_ditahan:,.0f} | Total: Rp {utang + modal + laba_ditahan:,.0f}")
+        
