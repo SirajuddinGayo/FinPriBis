@@ -58,12 +58,10 @@ if "data_transaksi" not in st.session_state:
 if "menu" not in st.session_state:
   st.session_state.menu = "beranda"
 
-
 def btn_home():
   if st.button("🏠 Kembali ke Beranda & Grafik", use_container_width=True):
     st.session_state.menu = "beranda"
     st.rerun()
-
 
 if st.session_state.menu == "beranda":
   if st.session_state.get("msg"):
@@ -231,70 +229,70 @@ elif st.session_state.menu == "jurnal":
     df_j["Nominal"] = df_j["Nominal"].apply(lambda x: f"Rp {x:,.0f}")
     st.dataframe(df_j, use_container_width=True, hide_index=True)
 
-elif st.session_state.menu in ["labarugi", "aruskas", "neraca"]:
+elif st.session_state.menu == "labarugi":
   btn_home()
+  st.subheader("📊 Laporan Laba Rugi")
   if not st.session_state.data_transaksi:
-    st.info("Belum ada data transaksi di Jurnal Umum.")
+    st.info("Belum ada data transaksi.")
   else:
     df = pd.DataFrame(st.session_state.data_transaksi)
-    if st.session_state.menu == "labarugi":
-      st.subheader("📊 Laporan Laba Rugi")
-      p_ent = st.selectbox(
-          "Entitas", ["Semua Unit Usaha"] + st.session_state.daftar_entitas
-      )
-      if p_ent != "Semua Unit Usaha":
-        df = df[df["Entitas"] == p_ent]
-      akun_neraca = [
-          "Penambahan Modal",
-          "Penerimaan Pinjaman / Utang",
-          "Pembayaran Utang / Cicilan",
-          "Penerimaan Piutang",
-          "Pemberian Piutang",
-          "Pembelian Aset / Peralatan",
-          "Prive / Penarikan Pribadi",
-      ]
-      df_lr = df[~df["Kategori"].isin(akun_neraca)]
-      pend = df_lr[df_lr["Jenis"] == "Pemasukan"]["Nominal"].sum()
-      beban = df_lr[df_lr["Jenis"] == "Pengeluaran"]["Nominal"].sum()
-      st.write(f"• Total Pendapatan: **Rp {pend:,.0f}**")
-      st.write(f"• Total Beban: **Rp {beban:,.0f}**")
-      st.success(f"💰 Laba / Surplus Bersih: **Rp {pend - beban:,.0f}**")
+    p_ent = st.selectbox(
+        "Entitas", ["Semua Unit Usaha"] + st.session_state.daftar_entitas
+    )
+    if p_ent != "Semua Unit Usaha":
+      df = df[df["Entitas"] == p_ent]
+    akun_neraca = [
+        "Penambahan Modal",
+        "Penerimaan Pinjaman / Utang",
+        "Pembayaran Utang / Cicilan",
+        "Penerimaan Piutang",
+        "Pemberian Piutang",
+        "Pembelian Aset / Peralatan",
+        "Prive / Penarikan Pribadi",
+    ]
+    df_lr = df[~df["Kategori"].isin(akun_neraca)]
+    pend = df_lr[df_lr["Jenis"] == "Pemasukan"]["Nominal"].sum()
+    beban = df_lr[df_lr["Jenis"] == "Pengeluaran"]["Nominal"].sum()
+    st.write(f"• Total Pendapatan: **Rp {pend:,.0f}**")
+    st.write(f"• Total Beban: **Rp {beban:,.0f}**")
+    st.success(f"💰 Laba / Surplus Bersih: **Rp {pend - beban:,.0f}**")
 
-    elif st.session_state.menu == "aruskas":
-      st.subheader("💸 Laporan Arus Kas")
-      kas = (
-          df.groupby(["Entitas", "Jenis"])["Nominal"].sum().unstack(fill_value=0)
-      )
-      for col in ["Pemasukan", "Pengeluaran"]:
-        if col not in kas.columns:
-          kas[col] = 0
-      kas["Arus Kas Bersih"] = kas["Pemasukan"] - kas["Pengeluaran"]
-      st.dataframe(kas, use_container_width=True)
+elif st.session_state.menu == "aruskas":
+  btn_home()
+  st.subheader("💸 Laporan Arus Kas")
+  if not st.session_state.data_transaksi:
+    st.info("Belum ada data transaksi.")
+  else:
+    df = pd.DataFrame(st.session_state.data_transaksi)
+    kas = df.groupby(["Entitas", "Jenis"])["Nominal"].sum().unstack(fill_value=0)
+    for col in ["Pemasukan", "Pengeluaran"]:
+      if col not in kas.columns:
+        kas[col] = 0
+    kas["Arus Kas Bersih"] = kas["Pemasukan"] - kas["Pengeluaran"]
+    st.dataframe(kas, use_container_width=True)
 
-    elif st.session_state.menu == "neraca":
-      st.subheader("⚖️ Laporan Neraca")
-      kas_tot = (
-          df[df["Jenis"] == "Pemasukan"]["Nominal"].sum()
-          - df[df["Jenis"] == "Pengeluaran"]["Nominal"].sum()
-      )
-      aset = df[df["Kategori"] == "Pembelian Aset / Peralatan"][
-          "Nominal"
-      ].sum()
-      piutang = (
-          df[df["Kategori"] == "Pemberian Piutang"]["Nominal"].sum()
-          - df[df["Kategori"] == "Penerimaan Piutang"]["Nominal"].sum()
-      )
-      utang = (
-          df[df["Kategori"] == "Penerimaan Pinjaman / Utang"]["Nominal"].sum()
-          - df[df["Kategori"] == "Pembayaran Utang / Cicilan"]["Nominal"].sum()
-      )
-      modal = (
-          df[df["Kategori"] == "Penambahan Modal"]["Nominal"].sum()
-          - df[df["Kategori"] == "Prive / Penarikan Pribadi"]["Nominal"].sum()
-      )
-      tot_aset = kas_tot + aset + piutang
-      laba_ditahan = tot_aset - utang - modal
-      c1, c2 = st.columns(2)
-            c1.info(f"AKTIVA: Kas Rp {kas_tot:,.0f} | Piutang Rp {piutang:,.0f} | Aset Rp {aset:,.0f} | Total: Rp {tot_aset:,.0f}")
-      c2.success(f"PASIVA: Utang Rp {utang:,.0f} | Modal Rp {modal:,.0f} | Laba Ditahan Rp {laba_ditahan:,.0f} | Total: Rp {utang + modal + laba_ditahan:,.0f}")
-        
+elif st.session_state.menu == "neraca":
+  btn_home()
+  st.subheader("⚖️ Laporan Neraca")
+  if not st.session_state.data_transaksi:
+    st.info("Belum ada data transaksi.")
+  else:
+    df = pd.DataFrame(st.session_state.data_transaksi)
+    kas_tot = (
+        df[df["Jenis"] == "Pemasukan"]["Nominal"].sum()
+        - df[df["Jenis"] == "Pengeluaran"]["Nominal"].sum()
+    )
+    aset = df[df["Kategori"] == "Pembelian Aset / Peralatan"]["Nominal"].sum()
+    piutang = (
+        df[df["Kategori"] == "Pemberian Piutang"]["Nominal"].sum()
+        - df[df["Kategori"] == "Penerimaan Piutang"]["Nominal"].sum()
+    )
+    utang = (
+        df[df["Kategori"] == "Penerimaan Pinjaman / Utang"]["Nominal"].sum()
+        - df[df["Kategori"] == "Pembayaran Utang / Cicilan"]["Nominal"].sum()
+    )
+    modal = (
+        df[df["Kategori"] == "Penambahan Modal"]["Nominal"].sum()
+        - df[df["Kategori"] == "Prive / Penarikan Pribadi"]["Nominal"].sum()
+    )
+    tot_aset = kas_tot + aset + piutang
