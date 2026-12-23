@@ -6,9 +6,6 @@ from datetime import datetime
 import io
 import mesin
 
-# ==========================================
-# KONFIGURASI HALAMAN
-# ==========================================
 st.set_page_config(
     page_title="LAPORAN KEUANGAN LENGKAP SIRGAYO",
     page_icon="📊",
@@ -16,7 +13,6 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# Styling ringan agar nyaman dibuka di layar HP
 st.markdown(
     """
     <style>
@@ -45,9 +41,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# ==========================================
-# KONEKSI GOOGLE SHEETS (KasTerpadu_DB)
-# ==========================================
 NAMA_SPREADSHEET = "KasTerpadu_DB"
 TAB_TRANSAKSI = "Sheet1"
 TAB_PENGATURAN = "Pengaturan"
@@ -168,9 +161,6 @@ def format_rp(angka: float) -> str:
     return f"Rp {angka:,.0f}".replace(",", ".")
 
 
-# ==========================================
-# INISIALISASI STATE
-# ==========================================
 if "df_transaksi" not in st.session_state:
     st.session_state.df_transaksi = muat_data_transaksi()
 
@@ -187,9 +177,6 @@ def refresh_semua_data():
     st.session_state.daftar_kategori = kat
 
 
-# ==========================================
-# HEADER UTAMA
-# ==========================================
 col_title, col_sync = st.columns([4, 1])
 with col_title:
     st.title("LAPORAN KEUANGAN LENGKAP SIRGAYO")
@@ -206,9 +193,6 @@ df_tx = st.session_state.df_transaksi
 daftar_entitas = st.session_state.daftar_entitas
 daftar_kategori = st.session_state.daftar_kategori
 
-# ==========================================
-# NAVIGASI TAB UTAMA
-# ==========================================
 tab1, tab2, tab3, tab4, tab5 = st.tabs(
     [
         "📝 Jurnal & Edit",
@@ -219,13 +203,9 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
     ]
 )
 
-# ==============================================================================
-# TAB 1: JURNAL UMUM, EKSTRAK TEKS, EDIT TRANSAKSI (YES/NO) & UBAH NAMA USAHA
-# ==============================================================================
 with tab1:
     st.subheader("1. Input Transaksi Cepat (Suara / Teks / Manual)")
 
-    # Fitur Ekstrak Teks / Suara Keyboard HP
     with st.expander("🎙️ Ekstrak Otomatis dari Ketikan / Dikte Suara HP", expanded=False):
         teks_cepat = st.text_input(
             "Ketik atau gunakan mikrofon keyboard HP:",
@@ -242,7 +222,6 @@ with tab1:
                     f"Terdeteksi: {hasil['jenis']} | {hasil['entitas']} | {format_rp(hasil['nominal'])}"
                 )
 
-    # Form Input Utama
     with st.form("form_input_transaksi", clear_on_submit=True):
         c1, c2 = st.columns(2)
         with c1:
@@ -297,3 +276,25 @@ with tab1:
                             "Keterangan": ket_input if ket_input else kategori_input,
                             "Nominal": float(nominal_input),
                             "Akun_Debit": debit,
+                            "Akun_Kredit": kredit,
+                        }
+                    ]
+                )
+                df_baru = pd.concat([df_tx, baris_baru], ignore_index=True)
+                simpan_semua_transaksi(df_baru)
+                st.session_state.df_transaksi = df_baru
+                for k in ["prefill_entitas", "prefill_jenis", "prefill_nominal", "prefill_ket"]:
+                    st.session_state.pop(k, None)
+                st.success("✅ Transaksi berhasil disimpan ke Google Sheets!")
+                st.rerun()
+
+    st.divider()
+
+    st.subheader("2. Edit / Revisi / Hapus Transaksi (Konfirmasi Yes / No)")
+    if df_tx.empty:
+        st.info("Belum ada data transaksi untuk diedit.")
+    else:
+        with st.expander("✏️ Buka Panel Edit / Revisi Transaksi yang Salah Simpan", expanded=True):
+            opsi_baris = []
+            for idx, row in df_tx.iterrows():
+                label = (
